@@ -1,3 +1,12 @@
 node_modules
 coverage
 .git
+*.db
+*.sqlite
+*.sqlite3
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+tests
+README.md
+docs

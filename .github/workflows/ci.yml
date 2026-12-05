@@ -1,47 +1,69 @@
-# Pipeline CI/CD: se ejecuta en cada push y pull request.
 name: CI/CD
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
 
 permissions:
   contents: read
+  packages: write
   pages: write
   id-token: write
 
 jobs:
   build-test:
-    name: Build y pruebas
+    name: Lint, pruebas, contenedor y Pages
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install
-      - name: Revisión estática
+          cache: npm
+      - name: Instalar dependencias
+        run: npm install
+      - name: Análisis estático
         run: npm run lint
-      - name: Pruebas con cobertura
+      - name: Pruebas y umbral de cobertura
         run: npm test
-      - name: Construir imagen Docker
-        run: docker build -t plantilla-devops-itla:${{ github.sha }} .
+      - name: Configurar Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Iniciar sesión en GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Construir y publicar imagen
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          tags: |
+            ghcr.io/dariel029/proyecto-devops-itla:latest
+            ghcr.io/dariel029/proyecto-devops-itla:${{ github.sha }}
 
   deploy-pages:
-    name: Despliegue a GitHub Pages
+    name: Desplegar frontend a GitHub Pages
     needs: build-test
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - name: Preparar GitHub Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - name: Crear artefacto del frontend estático
+        uses: actions/upload-pages-artifact@v3
         with:
           path: public
-      - id: deployment
+      - name: Publicar artefacto
+        id: deployment
         uses: actions/deploy-pages@v4
